@@ -1,0 +1,365 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+content="width=device-width, initial-scale=1">
+<title>Miracle Fes 2027 QR受付</title>
+
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 16px;
+  background: #f3f5f7;
+  font-family: sans-serif;
+  color: #263238;
+}
+
+main {
+  max-width: 500px;
+  margin: auto;
+}
+
+header {
+  background: #264653;
+  color: white;
+  padding: 24px 12px;
+  border-radius: 14px;
+  text-align: center;
+}
+
+h1 {
+  font-size: 24px;
+  margin: 0;
+}
+
+.card {
+  background: white;
+  padding: 16px;
+  margin-top: 16px;
+  border-radius: 12px;
+}
+
+button {
+  width: 100%;
+  padding: 16px;
+  margin: 6px 0;
+  border: none;
+  border-radius: 8px;
+  font-size: 18px;
+  font-weight: bold;
+  color: white;
+  background: #264653;
+}
+
+button:disabled {
+  opacity: 0.5;
+}
+
+.stop {
+  background: #607d8b;
+}
+
+#reader {
+  width: 100%;
+  overflow: hidden;
+}
+
+#result {
+  padding: 20px 10px;
+  text-align: center;
+  border-radius: 10px;
+  background: #eeeeee;
+  overflow-wrap: anywhere;
+}
+
+.success {
+  background: #dff4e5 !important;
+  color: #176b3a;
+}
+
+.error {
+  background: #ffe5e5 !important;
+  color: #a32020;
+}
+
+#code {
+  font-size: 25px;
+  font-weight: bold;
+}
+
+#count {
+  font-size: 36px;
+  font-weight: bold;
+}
+
+#history {
+  padding-left: 24px;
+  line-height: 1.8;
+}
+
+small {
+  color: #607d8b;
+}
+</style>
+</head>
+
+<body>
+<main>
+
+<header>
+  <h1>Miracle Fes 2027</h1>
+  <p>QRコード読み取りテスト</p>
+</header>
+
+<section class="card"
+style="text-align:center;">
+  <small>読み取り成功回数</small>
+  <div id="count">0</div>
+</section>
+
+<section class="card">
+
+  <button id="startBtn"
+  onclick="startCamera()">
+    カメラを起動する
+  </button>
+
+  <button id="stopBtn"
+  class="stop"
+  onclick="stopCamera()" disabled>
+    カメラを停止する
+  </button>
+
+  <div id="reader"></div>
+
+</section>
+
+<section class="card">
+
+  <div id="result" role="status">
+    <div id="status">
+      読み取り待機中
+    </div>
+    <p id="code">---</p>
+  </div>
+
+</section>
+
+<section class="card">
+  <h3>読み取り履歴</h3>
+  <ol id="history"></ol>
+  <small>
+    テスト専用です。
+    名簿への受付記録は行いません。
+  </small>
+</section>
+
+</main>
+
+<script>
+let scanner = null;
+let running = false;
+let count = 0;
+let lastCode = "";
+let lastTime = 0;
+let audioContext = null;
+
+function playSound() {
+  try {
+    if (!audioContext) return;
+
+    const oscillator =
+      audioContext.createOscillator();
+
+    const gain =
+      audioContext.createGain();
+
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+
+    oscillator.type = "sine";
+    oscillator.frequency.value = 1000;
+    gain.gain.value = 0.15;
+
+    oscillator.start();
+
+    oscillator.stop(
+      audioContext.currentTime + 0.15
+    );
+  } catch (e) {
+    console.log(e);
+  }
+}
+
+function showResult(status, code, type) {
+  document.getElementById("status")
+    .textContent = status;
+
+  document.getElementById("code")
+    .textContent = code;
+
+  document.getElementById("result")
+    .className = type;
+}
+
+async function startCamera() {
+  if (running) return;
+
+  document.getElementById("startBtn")
+    .disabled = true;
+
+  try {
+    const AudioClass =
+      window.AudioContext ||
+      window.webkitAudioContext;
+
+    if (AudioClass) {
+      audioContext =
+        audioContext || new AudioClass();
+
+      audioContext.resume().catch(() => {});
+    }
+
+    if (typeof Html5Qrcode === "undefined") {
+      throw new Error(
+        "QRライブラリを読み込めません"
+      );
+    }
+
+    if (!navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia) {
+      throw new Error(
+        "カメラを利用できない環境です"
+      );
+    }
+
+    if (!scanner) {
+      scanner = new Html5Qrcode("reader");
+    }
+
+    await scanner.start(
+      { facingMode: "environment" },
+      {
+        fps: 10,
+        qrbox: {
+          width: 220,
+          height: 220
+        }
+      },
+      onScanSuccess,
+      () => {}
+    );
+
+    running = true;
+
+    document.getElementById("stopBtn")
+      .disabled = false;
+
+    showResult(
+      "QRコードをかざしてください",
+      "---",
+      ""
+    );
+
+  } catch (error) {
+    running = false;
+
+    document.getElementById("startBtn")
+      .disabled = false;
+
+    showResult(
+      "カメラ起動エラー",
+      String(error),
+      "error"
+    );
+  }
+}
+
+function onScanSuccess(decodedText) {
+  if (!running) return;
+
+  const now = Date.now();
+
+  // 同じQRの連続反応を抑える
+  if (
+    decodedText === lastCode &&
+    now - lastTime < 3000
+  ) {
+    lastTime = now;
+    return;
+  }
+
+  lastCode = decodedText;
+  lastTime = now;
+
+  count++;
+
+  document.getElementById("count")
+    .textContent = count;
+
+  showResult(
+    "QR読み取り成功！",
+    decodedText,
+    "success"
+  );
+
+  playSound();
+
+  const item = document.createElement("li");
+
+  item.textContent =
+    decodedText + " / " +
+    new Date().toLocaleTimeString("ja-JP");
+
+  document.getElementById("history")
+    .prepend(item);
+
+  const history =
+    document.getElementById("history");
+
+  while (history.children.length > 10) {
+    history.lastElementChild.remove();
+  }
+}
+
+async function stopCamera() {
+  running = false;
+
+  try {
+    if (scanner && scanner.isScanning) {
+      await scanner.stop();
+      scanner.clear();
+    }
+
+    showResult(
+      "カメラ停止中",
+      "---",
+      ""
+    );
+
+  } catch (error) {
+    showResult(
+      "停止エラー",
+      String(error),
+      "error"
+    );
+  } finally {
+    document.getElementById("startBtn")
+      .disabled = false;
+
+    document.getElementById("stopBtn")
+      .disabled = true;
+  }
+}
+</script>
+
+</body>
+</html>
